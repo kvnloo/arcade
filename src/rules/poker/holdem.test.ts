@@ -268,3 +268,90 @@ test('actionFromString parses the poker vocabulary', () => {
   assert.deepEqual(s.actionFromString('bet 60'), { type: 'bet', amount: 60 });
   assert.equal(s.actionFromString('banana'), null);
 });
+
+test('heads-up big blind all-in still lets the small blind call or fold without offering raises', () => {
+  const s = heads([1000, 20], 0);
+  assert.equal(s.isTerminal(), false);
+  assert.equal(s.currentPlayer(), 0);
+  assert.deepEqual(s.legalActions(), [{ type: 'fold' }, { type: 'call' }]);
+
+  const folded = s.clone();
+  folded.applyAction({ type: 'fold' });
+  assert.equal(folded.isTerminal(), true);
+  assert.deepEqual(folded.returns(), [-10, 10]);
+
+  const called = s.clone();
+  called.applyAction({ type: 'call' });
+  assert.equal(called.isTerminal(), true);
+  assert.equal(called.publicRecord().board.length, 5);
+  assert.equal(called.returns().reduce((a, b) => a + b, 0), 0);
+
+  // Forced raise / all-in against an already all-in opponent clamps to a call.
+  const clamped = s.clone();
+  clamped.applyAction({ type: 'raise', to: 100 });
+  assert.equal(clamped.isTerminal(), true);
+  assert.equal(clamped.publicRecord().board.length, 5);
+  const lastAction = clamped.canonicalRecord().actions.at(-1);
+  assert.equal(lastAction?.effective.type, 'call');
+  assert.equal(lastAction?.adjusted, true);
+  assert.equal(lastAction?.effective.amountCommitted, 10);
+});
+
+test('heads-up big blind all-in lets a shorter small blind call all-in or fold', () => {
+  const s = heads([15, 20], 0);
+  assert.equal(s.isTerminal(), false);
+  assert.equal(s.currentPlayer(), 0);
+  assert.deepEqual(s.legalActions(), [{ type: 'fold' }, { type: 'call' }]);
+
+  const called = s.clone();
+  called.applyAction({ type: 'call' });
+  assert.equal(called.isTerminal(), true);
+  assert.equal(called.publicRecord().board.length, 5);
+  assert.equal(called.returns().reduce((a, b) => a + b, 0), 0);
+  assert.ok(Math.abs(called.returns()[0]) <= 15);
+});
+
+test('3-handed both blinds all-in still lets the button call or fold', () => {
+  const s = new HoldemState({ stacks: [1000, 10, 20], button: 0, smallBlind: 10, bigBlind: 20, rng: rng() });
+  assert.equal(s.isTerminal(), false);
+  assert.equal(s.currentPlayer(), 0);
+  assert.deepEqual(s.legalActions(), [{ type: 'fold' }, { type: 'call' }]);
+
+  const folded = s.clone();
+  folded.applyAction({ type: 'fold' });
+  assert.equal(folded.isTerminal(), true);
+  assert.equal(folded.publicRecord().board.length, 5);
+  assert.equal(folded.returns()[0], 0);
+  assert.equal(folded.returns().reduce((a, b) => a + b, 0), 0);
+
+  const called = s.clone();
+  called.applyAction({ type: 'call' });
+  assert.equal(called.isTerminal(), true);
+  assert.equal(called.publicRecord().board.length, 5);
+  assert.equal(called.returns().reduce((a, b) => a + b, 0), 0);
+});
+
+test('3-handed both blinds all-in with short big blind still lets button call small blind bet', () => {
+  const s = new HoldemState({ stacks: [1000, 10, 5], button: 0, smallBlind: 10, bigBlind: 20, rng: rng() });
+  assert.equal(s.isTerminal(), false);
+  assert.equal(s.currentPlayer(), 0);
+  assert.deepEqual(s.legalActions(), [{ type: 'fold' }, { type: 'call' }]);
+
+  s.applyAction({ type: 'call' });
+  assert.equal(s.isTerminal(), true);
+  assert.equal(s.publicRecord().board.length, 5);
+  assert.equal(s.returns().reduce((a, b) => a + b, 0), 0);
+});
+
+test('blind all-in still runs out immediately when the remaining player owes nothing', () => {
+  const sbAllIn = heads([10, 1000], 0);
+  assert.equal(sbAllIn.isTerminal(), true);
+  assert.equal(sbAllIn.publicRecord().board.length, 5);
+  assert.equal(sbAllIn.returns().reduce((a, b) => a + b, 0), 0);
+
+  const shortBb = heads([1000, 5], 0);
+  assert.equal(shortBb.isTerminal(), true);
+  assert.equal(shortBb.publicRecord().board.length, 5);
+  assert.equal(shortBb.returns().reduce((a, b) => a + b, 0), 0);
+  assert.ok(Math.abs(shortBb.returns()[0]) <= 5);
+});

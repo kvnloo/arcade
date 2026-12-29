@@ -235,9 +235,12 @@ export class HoldemState implements ImperfectInfoState<PokerAction> {
   }
 
   // Start a betting round from `first`. If fewer than two players can voluntarily
-  // act (everyone else folded / all-in), there's no betting — run the board out.
+  // act (everyone else folded / all-in) and nobody still owes chips, there's no
+  // betting — run the board out.
   private beginBetting(first: number): void {
-    if (this.playersAbleToAct() < 2) {
+    const able = this.nextActive(first);
+    const owes = able >= 0 && this.committedRound[able] < this.currentBet;
+    if (this.playersAbleToAct() < 2 && !owes) {
       // Preflop with the blinds already all-in, or an all-in situation: no action.
       this.toAct = -1;
       this.runOutAndFinish();
@@ -320,7 +323,7 @@ export class HoldemState implements ImperfectInfoState<PokerAction> {
     else out.push({ type: 'call' });
 
     const maxTo = this.committedRound[seat] + this.stacks[seat]; // all-in total
-    if (maxTo > this.currentBet) {
+    if (maxTo > this.currentBet && this.playersAbleToAct() >= 2) {
       const minTo = Math.min(maxTo, this.currentBet === 0 ? this.bb : this.currentBet + this.minRaise);
       const potAfterCall = this.potTotal() + Math.max(0, toCall);
       const potTo = Math.min(maxTo, this.currentBet + potAfterCall);
@@ -355,6 +358,9 @@ export class HoldemState implements ImperfectInfoState<PokerAction> {
     let act = a;
     if (act.type === 'check' && toCall > 0) act = { type: 'call' };
     else if (act.type === 'call' && toCall <= 0) act = { type: 'check' };
+    else if (this.playersAbleToAct() < 2 && (act.type === 'bet' || act.type === 'raise' || act.type === 'allin')) {
+      act = toCall > 0 ? { type: 'call' } : { type: 'check' };
+    }
     else if (act.type === 'bet' && this.currentBet > 0) act = { type: 'raise', to: act.amount };
     else if (act.type === 'raise' && this.currentBet === 0) act = { type: 'bet', amount: act.to };
 
